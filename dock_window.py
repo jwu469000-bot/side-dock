@@ -61,6 +61,7 @@ from icon_helper import (
     make_clipboard_icon,
     make_collapse_icon,
     make_plus_icon,
+    make_screenshot_folder_icon,
     make_screenshot_icon,
     make_settings_icon,
     make_tray_icon,
@@ -594,7 +595,7 @@ class DockWindow(QWidget):
         root.setSpacing(6)
         root.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        # 1. Built-in Tools: Screenshot & Clipboard
+        # 1. Built-in Tools: Screenshot, Screenshot Folder & Clipboard
         self._btn_screenshot = DockIconButton(
             make_screenshot_icon(30),
             "快速截图（框选 / 全屏）",
@@ -602,6 +603,14 @@ class DockWindow(QWidget):
             accent_bg="rgba(56, 189, 248, 42)",
         )
         self._btn_screenshot.clicked.connect(self.start_screenshot)
+
+        self._btn_shot_folder = DockIconButton(
+            make_screenshot_folder_icon(30),
+            f"截图保存文件夹\n{self._store.settings.screenshot_save_dir}",
+            icon_px=28,
+            accent_bg="rgba(251, 191, 36, 42)",
+        )
+        self._btn_shot_folder.clicked.connect(self.open_screenshot_folder)
 
         self._btn_clipboard = DockIconButton(
             make_clipboard_icon(30),
@@ -612,6 +621,7 @@ class DockWindow(QWidget):
         self._btn_clipboard.clicked.connect(self.toggle_clipboard_panel)
 
         root.addWidget(self._btn_screenshot, alignment=Qt.AlignmentFlag.AlignHCenter)
+        root.addWidget(self._btn_shot_folder, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_clipboard, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._make_divider())
 
@@ -686,6 +696,9 @@ class DockWindow(QWidget):
         act_shot = QAction("快速截图", self)
         act_shot.triggered.connect(self.start_screenshot)
 
+        act_shot_dir = QAction("打开截图保存文件夹", self)
+        act_shot_dir.triggered.connect(self.open_screenshot_folder)
+
         act_clip = QAction("打开剪贴板管理", self)
         act_clip.triggered.connect(self._show_dock_and_clipboard)
 
@@ -700,6 +713,7 @@ class DockWindow(QWidget):
 
         menu.addAction(act_show)
         menu.addAction(act_shot)
+        menu.addAction(act_shot_dir)
         menu.addAction(act_clip)
         menu.addSeparator()
         menu.addAction(act_add)
@@ -776,7 +790,7 @@ class DockWindow(QWidget):
         n_apps = max(1, len(self._store.shortcuts))
         apps_needed_h = n_apps * 54 + 4
         max_dock_h = int(geo.height() * 0.84)
-        fixed_chrome_h = 28 + (2 * 54) + (3 * 54) + 34  # margins + top2 + bottom3 + dividers
+        fixed_chrome_h = 28 + (3 * 54) + (3 * 54) + 34  # margins + top3 + bottom3 + dividers
         scroll_h = min(apps_needed_h, max(60, max_dock_h - fixed_chrome_h))
         self._scroll.setFixedHeight(scroll_h)
 
@@ -963,11 +977,27 @@ class DockWindow(QWidget):
             self._add_files_as_shortcuts(dlg.selected_files)
         self._busy_modal = False
 
+    def open_screenshot_folder(self) -> None:
+        folder = Path(self._store.settings.screenshot_save_dir)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(folder))  # type: ignore[attr-defined]
+        except Exception as exc:
+            self._busy_modal = True
+            QMessageBox.warning(self, "打开失败", f"无法打开截图文件夹:\n{folder}\n\n{exc}")
+            self._busy_modal = False
+            return
+        if self._store.settings.auto_hide_on_launch:
+            self.hide_dock()
+
     def open_settings_dialog(self) -> None:
         self._busy_modal = True
         dlg = SettingsDialog(self._store, self if self.isVisible() else None)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._trigger.set_trigger_width(self._store.settings.trigger_width)
+            self._btn_shot_folder.setToolTip(
+                f"截图保存文件夹\n{self._store.settings.screenshot_save_dir}"
+            )
             show_toast("✓ 设置已保存")
         self._busy_modal = False
 

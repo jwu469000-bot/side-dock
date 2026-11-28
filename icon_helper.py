@@ -348,6 +348,50 @@ def make_clipboard_icon(size: int = 32, color: str = "#A78BFA") -> QIcon:
     return QIcon(pm)
 
 
+def make_screenshot_folder_icon(size: int = 32, color: str = "#FBBF24") -> QIcon:
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    pen = QPen(QColor(color), 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(Qt.BrushStyle.NoBrush)
+
+    # Folder silhouette with tab on top-left
+    folder = QPainterPath()
+    folder.moveTo(size * 0.14, size * 0.30)
+    folder.lineTo(size * 0.14, size * 0.24)
+    folder.quadTo(size * 0.14, size * 0.20, size * 0.19, size * 0.20)
+    folder.lineTo(size * 0.40, size * 0.20)
+    folder.lineTo(size * 0.48, size * 0.28)
+    folder.lineTo(size * 0.81, size * 0.28)
+    folder.quadTo(size * 0.86, size * 0.28, size * 0.86, size * 0.33)
+    folder.lineTo(size * 0.86, size * 0.76)
+    folder.quadTo(size * 0.86, size * 0.81, size * 0.81, size * 0.81)
+    folder.lineTo(size * 0.19, size * 0.81)
+    folder.quadTo(size * 0.14, size * 0.81, size * 0.14, size * 0.76)
+    folder.closeSubpath()
+    p.drawPath(folder)
+
+    # Subtle mountain + sun glyph inside folder to denote screenshot/image folder
+    inner_pen = QPen(QColor(color), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    p.setPen(inner_pen)
+    mt = QPainterPath()
+    mt.moveTo(size * 0.24, size * 0.70)
+    mt.lineTo(size * 0.42, size * 0.51)
+    mt.lineTo(size * 0.55, size * 0.64)
+    mt.lineTo(size * 0.65, size * 0.54)
+    mt.lineTo(size * 0.76, size * 0.70)
+    p.drawPath(mt)
+
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    p.drawEllipse(QPointF(size * 0.64, size * 0.43), size * 0.055, size * 0.055)
+    p.end()
+    return QIcon(pm)
+
+
 def make_plus_icon(size: int = 28, color: str = "#34D399") -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
