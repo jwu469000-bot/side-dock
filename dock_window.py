@@ -60,6 +60,7 @@ from icon_helper import (
     launch_app,
     make_clipboard_icon,
     make_collapse_icon,
+    make_keep_awake_icon,
     make_plus_icon,
     make_screenshot_folder_icon,
     make_screenshot_icon,
@@ -74,6 +75,25 @@ HWND_TOPMOST = -1
 SWP_NOSIZE = 0x0001
 SWP_NOMOVE = 0x0002
 SWP_NOACTIVATE = 0x0010
+
+# Windows SetThreadExecutionState flags for keeping system & display awake
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+ES_DISPLAY_REQUIRED = 0x00000002
+
+
+def _apply_keep_awake(enabled: bool) -> bool:
+    """Prevent or restore Windows sleep & screen-off via SetThreadExecutionState."""
+    try:
+        flags = (
+            ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED
+            if enabled
+            else ES_CONTINUOUS
+        )
+        res = ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint32(flags))
+        return res != 0
+    except Exception:
+        return False
 
 
 def _get_rightmost_screen():
@@ -527,6 +547,7 @@ class DockWindow(QWidget):
 
         self._busy_modal = False
         self._is_hiding = False
+        self._keep_awake = False  # Always starts OFF on every launch / reboot
         self._anim = QPropertyAnimation(self, b"pos", self)
         self._anim.setDuration(190)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -550,7 +571,13 @@ class DockWindow(QWidget):
 
         self._setup_tray()
 
-        # Start completely hidden — only invisible right-edge trigger is active
+        # Keep-awake periodic heartbeat so display/system stay continuously awake when enabled
+        self._keep_awake_timer = QTimer(self)
+        self._keep_awake_timer.setInterval(45_000)
+        self._keep_awake_timer.timeout.connect(self._keep_awake_heartbeat)
+        self._sync_keep_awake_state(apply_os=True)
+
+        # Start completely hidden — only right-edge indicator bar is active
         self.hide()
         self._trigger.show()
 
@@ -620,9 +647,18 @@ class DockWindow(QWidget):
         )
         self._btn_clipboard.clicked.connect(self.toggle_clipboard_panel)
 
+        self._btn_keep_awake = DockIconButton(
+            make_keep_awake_icon(30, active=False),
+            "屏幕常亮 / 防休眠（已关闭）\n点击开启，保持电脑运行且不熄屏",
+            icon_px=28,
+            accent_bg="rgba(245, 158, 11, 48)",
+        )
+        self._btn_keep_awake.clicked.connect(self.toggle_keep_awake)
+
         root.addWidget(self._btn_screenshot, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_shot_folder, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_clipboard, alignment=Qt.AlignmentFlag.AlignHCenter)
+        root.addWidget(self._btn_keep_awake, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._make_divider())
 
         # 2. Custom App Shortcuts Scroll Area
@@ -702,6 +738,11 @@ class DockWindow(QWidget):
         act_clip = QAction("打开剪贴板管理", self)
         act_clip.triggered.connect(self._show_dock_and_clipboard)
 
+        self._act_keep_awake = QAction("屏幕常亮（防休眠 / 防熄屏）", self)
+        self._act_keep_awake.setCheckable(True)
+        self._act_keep_awake.setChecked(self._keep_awake)
+        self._act_keep_awake.triggered.connect(self.toggle_keep_awake)
+
         act_add = QAction("添加软件快捷方式...", self)
         act_add.triggered.connect(self.open_add_app_dialog)
 
@@ -715,6 +756,7 @@ class DockWindow(QWidget):
         menu.addAction(act_shot)
         menu.addAction(act_shot_dir)
         menu.addAction(act_clip)
+        menu.addAction(self._act_keep_awake)
         menu.addSeparator()
         menu.addAction(act_add)
         menu.addAction(act_settings)
@@ -790,7 +832,7 @@ class DockWindow(QWidget):
         n_apps = max(1, len(self._store.shortcuts))
         apps_needed_h = n_apps * 54 + 4
         max_dock_h = int(geo.height() * 0.84)
-        fixed_chrome_h = 28 + (3 * 54) + (3 * 54) + 34  # margins + top3 + bottom3 + dividers
+        fixed_chrome_h = 28 + (4 * 54) + (3 * 54) + 34  # margins + top4 + bottom3 + dividers
         scroll_h = min(apps_needed_h, max(60, max_dock_h - fixed_chrome_h))
         self._scroll.setFixedHeight(scroll_h)
 
@@ -1001,7 +1043,44 @@ class DockWindow(QWidget):
             show_toast("✓ 设置已保存")
         self._busy_modal = False
 
+    def _keep_awake_heartbeat(self) -> None:
+        if self._keep_awake:
+            _apply_keep_awake(True)
+
+    def _sync_keep_awake_state(self, apply_os: bool = True) -> None:
+        enabled = self._keep_awake
+        if apply_os:
+            _apply_keep_awake(enabled)
+        if enabled:
+            if not self._keep_awake_timer.isActive():
+                self._keep_awake_timer.start()
+        else:
+            self._keep_awake_timer.stop()
+
+        self._btn_keep_awake.setIcon(make_keep_awake_icon(30, active=enabled))
+        self._btn_keep_awake.set_active(enabled)
+        if enabled:
+            self._btn_keep_awake.setToolTip("屏幕常亮：已开启（防休眠 & 防熄屏）\n点击关闭")
+            self._trigger.setToolTip("点击展开 SideDock（屏幕常亮中）")
+            self._tray.setToolTip("SideDock — 屏幕常亮已开启（防休眠 / 防熄屏）")
+        else:
+            self._btn_keep_awake.setToolTip("屏幕常亮 / 防休眠（已关闭）\n点击开启，保持电脑运行且不熄屏")
+            self._trigger.setToolTip("点击展开 SideDock")
+            self._tray.setToolTip("SideDock — 滑动鼠标到屏幕最右侧并点击以呼出")
+        if hasattr(self, "_act_keep_awake"):
+            self._act_keep_awake.setChecked(enabled)
+
+    def toggle_keep_awake(self) -> None:
+        self._keep_awake = not self._keep_awake
+        self._sync_keep_awake_state(apply_os=True)
+        if self._keep_awake:
+            show_toast("☀ 已开启屏幕常亮（电脑正常运行且不会熄屏/休眠）", duration_ms=2400)
+        else:
+            show_toast("🌙 已关闭屏幕常亮，恢复系统电源设置", duration_ms=2000)
+
     def quit_app(self) -> None:
+        self._keep_awake_timer.stop()
+        _apply_keep_awake(False)
         self._tray.hide()
         self._clipboard_panel.close()
         self._trigger.close()

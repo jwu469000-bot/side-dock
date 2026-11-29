@@ -392,6 +392,57 @@ def make_screenshot_folder_icon(size: int = 32, color: str = "#FBBF24") -> QIcon
     return QIcon(pm)
 
 
+def make_keep_awake_icon(size: int = 32, active: bool = False) -> QIcon:
+    """Monitor with glowing sun icon for Screen Keep-Awake (防休眠/防熄屏)."""
+    import math
+
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    color = QColor("#F59E0B" if active else "#94A3B8")
+    pen = QPen(color, 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen)
+    p.setBrush(QColor(245, 158, 11, 34) if active else Qt.BrushStyle.NoBrush)
+
+    # Monitor bezel
+    bezel = QRectF(size * 0.13, size * 0.16, size * 0.74, size * 0.52)
+    p.drawRoundedRect(bezel, 4.5, 4.5)
+
+    # Monitor stand
+    p.drawLine(QPointF(size * 0.50, size * 0.68), QPointF(size * 0.50, size * 0.82))
+    p.drawLine(QPointF(size * 0.34, size * 0.82), QPointF(size * 0.66, size * 0.82))
+
+    # Sun glyph inside monitor
+    cx, cy = size * 0.50, size * 0.42
+    r_core = size * 0.095
+    if active:
+        p.setBrush(color)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(cx, cy), r_core, r_core)
+        ray_pen = QPen(color, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(ray_pen)
+        for i in range(8):
+            ang = i * (math.pi / 4.0)
+            p.drawLine(
+                QPointF(cx + math.cos(ang) * (r_core + size * 0.045), cy + math.sin(ang) * (r_core + size * 0.045)),
+                QPointF(cx + math.cos(ang) * (r_core + size * 0.095), cy + math.sin(ang) * (r_core + size * 0.095)),
+            )
+    else:
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(color, 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawEllipse(QPointF(cx, cy), r_core, r_core)
+        for i in range(4):
+            ang = i * (math.pi / 2.0)
+            p.drawLine(
+                QPointF(cx + math.cos(ang) * (r_core + size * 0.045), cy + math.sin(ang) * (r_core + size * 0.045)),
+                QPointF(cx + math.cos(ang) * (r_core + size * 0.085), cy + math.sin(ang) * (r_core + size * 0.085)),
+            )
+    p.end()
+    return QIcon(pm)
+
+
 def make_plus_icon(size: int = 28, color: str = "#34D399") -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)
