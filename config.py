@@ -55,7 +55,7 @@ class DockSettings:
     trigger_width: int = 8
     auto_hide_on_blur: bool = True
     auto_hide_on_launch: bool = True
-    max_clipboard_items: int = 60
+    max_clipboard_items: int = 100
     screenshot_save_dir: str = field(default_factory=default_screenshot_dir)
 
 
@@ -82,7 +82,7 @@ class ConfigStore:
             trigger_width=max(4, min(24, int(s_raw.get("trigger_width", 8)))),
             auto_hide_on_blur=bool(s_raw.get("auto_hide_on_blur", True)),
             auto_hide_on_launch=bool(s_raw.get("auto_hide_on_launch", True)),
-            max_clipboard_items=max(10, min(200, int(s_raw.get("max_clipboard_items", 60)))),
+            max_clipboard_items=max(10, min(500, int(s_raw.get("max_clipboard_items", 100)))),
             screenshot_save_dir=str(s_raw.get("screenshot_save_dir") or default_screenshot_dir()),
         )
 

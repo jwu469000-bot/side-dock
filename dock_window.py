@@ -472,6 +472,16 @@ class SettingsDialog(QDialog):
         row_w.addWidget(self._spin_w)
         layout.addLayout(row_w)
 
+        # Max clipboard history items
+        row_cb = QHBoxLayout()
+        row_cb.addWidget(QLabel("剪贴板最多保留条数:"))
+        self._spin_cb = QSpinBox()
+        self._spin_cb.setRange(10, 500)
+        self._spin_cb.setValue(store.settings.max_clipboard_items)
+        row_cb.addStretch()
+        row_cb.addWidget(self._spin_cb)
+        layout.addLayout(row_cb)
+
         # Checkboxes
         self._chk_blur = QCheckBox("点击侧边栏外部时自动隐藏 Dock")
         self._chk_blur.setChecked(store.settings.auto_hide_on_blur)
@@ -514,6 +524,7 @@ class SettingsDialog(QDialog):
 
     def _save(self) -> None:
         self._store.settings.trigger_width = self._spin_w.value()
+        self._store.settings.max_clipboard_items = self._spin_cb.value()
         self._store.settings.auto_hide_on_blur = self._chk_blur.isChecked()
         self._store.settings.auto_hide_on_launch = self._chk_launch.isChecked()
         self._store.settings.screenshot_save_dir = self._dir_edit.text().strip() or self._store.settings.screenshot_save_dir
@@ -1037,6 +1048,7 @@ class DockWindow(QWidget):
         dlg = SettingsDialog(self._store, self if self.isVisible() else None)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._trigger.set_trigger_width(self._store.settings.trigger_width)
+            self._clipboard_service.set_max_items(self._store.settings.max_clipboard_items)
             self._btn_shot_folder.setToolTip(
                 f"截图保存文件夹\n{self._store.settings.screenshot_save_dir}"
             )

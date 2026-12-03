@@ -46,7 +46,7 @@ class ClipboardService(QObject):
 
     changed = Signal()
 
-    def __init__(self, max_items: int = 60, parent: QObject | None = None) -> None:
+    def __init__(self, max_items: int = 100, parent: QObject | None = None) -> None:
         super().__init__(parent)
         ensure_dirs()
         self.max_items = max_items
@@ -88,6 +88,18 @@ class ClipboardService(QObject):
             )
         self.items = loaded
         self._sort_items()
+        before = len(self.items)
+        self._trim()
+        if len(self.items) != before:
+            self._save()
+
+    def set_max_items(self, max_items: int) -> None:
+        self.max_items = max(10, min(500, int(max_items)))
+        before = len(self.items)
+        self._trim()
+        if len(self.items) != before:
+            self._save()
+            self.changed.emit()
 
     def _save(self) -> None:
         ensure_dirs()
