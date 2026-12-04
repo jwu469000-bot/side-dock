@@ -321,6 +321,35 @@ def make_screenshot_icon(size: int = 32, color: str = "#38BDF8") -> QIcon:
     return QIcon(pm)
 
 
+def make_record_icon(size: int = 32, recording: bool = False) -> QIcon:
+    """Crisp concentric REC / stop-recording icon for screen recording."""
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    color = QColor("#EF4444" if recording else "#FB7185")
+    c = size * 0.5
+
+    # Outer ring
+    pen = QPen(color, 2.2)
+    p.setPen(pen)
+    p.setBrush(QColor(239, 68, 68, 45) if recording else Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(c, c), size * 0.36, size * 0.36)
+
+    # Inner REC dot (idle) or Stop square (recording)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(color)
+    if recording:
+        side = size * 0.30
+        p.drawRoundedRect(QRectF(c - side / 2, c - side / 2, side, side), 3.0, 3.0)
+    else:
+        p.drawEllipse(QPointF(c, c), size * 0.18, size * 0.18)
+
+    p.end()
+    return QIcon(pm)
+
+
 def make_clipboard_icon(size: int = 32, color: str = "#A78BFA") -> QIcon:
     pm = QPixmap(size, size)
     pm.fill(Qt.GlobalColor.transparent)

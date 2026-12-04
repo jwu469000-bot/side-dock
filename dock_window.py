@@ -62,6 +62,7 @@ from icon_helper import (
     make_collapse_icon,
     make_keep_awake_icon,
     make_plus_icon,
+    make_record_icon,
     make_screenshot_folder_icon,
     make_screenshot_icon,
     make_settings_icon,
@@ -69,6 +70,7 @@ from icon_helper import (
     open_file_location,
     resolve_shortcut_file,
 )
+from screen_recorder import ScreenRecorderController
 from screenshot_tool import ScreenshotOverlay, show_toast
 
 HWND_TOPMOST = -1
@@ -482,6 +484,16 @@ class SettingsDialog(QDialog):
         row_cb.addWidget(self._spin_cb)
         layout.addLayout(row_cb)
 
+        # Recording FPS
+        row_fps = QHBoxLayout()
+        row_fps.addWidget(QLabel("MP4 录屏帧率 (FPS):"))
+        self._spin_fps = QSpinBox()
+        self._spin_fps.setRange(10, 30)
+        self._spin_fps.setValue(store.settings.recording_fps)
+        row_fps.addStretch()
+        row_fps.addWidget(self._spin_fps)
+        layout.addLayout(row_fps)
+
         # Checkboxes
         self._chk_blur = QCheckBox("点击侧边栏外部时自动隐藏 Dock")
         self._chk_blur.setChecked(store.settings.auto_hide_on_blur)
@@ -495,8 +507,8 @@ class SettingsDialog(QDialog):
         self._chk_startup.setChecked(is_startup_enabled())
         layout.addWidget(self._chk_startup)
 
-        # Screenshot save dir
-        layout.addWidget(QLabel("默认截图保存文件夹:"))
+        # Unified screenshot & recording save dir
+        layout.addWidget(QLabel("默认截图与录屏保存文件夹:"))
         dir_row = QHBoxLayout()
         self._dir_edit = QLineEdit(store.settings.screenshot_save_dir)
         pick_btn = QPushButton("选择...")
@@ -518,13 +530,14 @@ class SettingsDialog(QDialog):
         layout.addLayout(btns)
 
     def _pick_dir(self) -> None:
-        folder = QFileDialog.getExistingDirectory(self, "选择截图保存文件夹", self._dir_edit.text())
+        folder = QFileDialog.getExistingDirectory(self, "选择截图与录屏保存文件夹", self._dir_edit.text())
         if folder:
             self._dir_edit.setText(folder)
 
     def _save(self) -> None:
         self._store.settings.trigger_width = self._spin_w.value()
         self._store.settings.max_clipboard_items = self._spin_cb.value()
+        self._store.settings.recording_fps = self._spin_fps.value()
         self._store.settings.auto_hide_on_blur = self._chk_blur.isChecked()
         self._store.settings.auto_hide_on_launch = self._chk_launch.isChecked()
         self._store.settings.screenshot_save_dir = self._dir_edit.text().strip() or self._store.settings.screenshot_save_dir
@@ -555,6 +568,8 @@ class DockWindow(QWidget):
         self._clipboard_panel = ClipboardPanel(clipboard_service)
         self._clipboard_panel.item_copied.connect(self._on_clipboard_item_copied)
         self._screenshot_overlay: ScreenshotOverlay | None = None
+        self._recorder = ScreenRecorderController(self)
+        self._recorder.state_changed.connect(self._on_recorder_state_changed)
 
         self._busy_modal = False
         self._is_hiding = False
@@ -633,7 +648,7 @@ class DockWindow(QWidget):
         root.setSpacing(6)
         root.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        # 1. Built-in Tools: Screenshot, Screenshot Folder & Clipboard
+        # 1. Built-in Tools: Screenshot, Screen Record, Screenshot Folder, Clipboard & Keep-Awake
         self._btn_screenshot = DockIconButton(
             make_screenshot_icon(30),
             "快速截图（框选 / 全屏）",
@@ -642,9 +657,19 @@ class DockWindow(QWidget):
         )
         self._btn_screenshot.clicked.connect(self.start_screenshot)
 
+        self._btn_record = DockIconButton(
+            make_record_icon(30, recording=False),
+            f"屏幕录制（区域 / 全屏 · MP4 / GIF）\n保存位置: {self._store.settings.screenshot_save_dir}",
+            icon_px=28,
+            accent_bg="rgba(239, 68, 68, 48)",
+        )
+        self._btn_record.clicked.connect(self.start_or_stop_recording)
+        self._btn_record.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self._btn_record.customContextMenuRequested.connect(self._show_record_menu)
+
         self._btn_shot_folder = DockIconButton(
             make_screenshot_folder_icon(30),
-            f"截图保存文件夹\n{self._store.settings.screenshot_save_dir}",
+            f"截图与录屏保存文件夹\n{self._store.settings.screenshot_save_dir}",
             icon_px=28,
             accent_bg="rgba(251, 191, 36, 42)",
         )
@@ -667,6 +692,7 @@ class DockWindow(QWidget):
         self._btn_keep_awake.clicked.connect(self.toggle_keep_awake)
 
         root.addWidget(self._btn_screenshot, alignment=Qt.AlignmentFlag.AlignHCenter)
+        root.addWidget(self._btn_record, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_shot_folder, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_clipboard, alignment=Qt.AlignmentFlag.AlignHCenter)
         root.addWidget(self._btn_keep_awake, alignment=Qt.AlignmentFlag.AlignHCenter)
@@ -743,7 +769,10 @@ class DockWindow(QWidget):
         act_shot = QAction("快速截图", self)
         act_shot.triggered.connect(self.start_screenshot)
 
-        act_shot_dir = QAction("打开截图保存文件夹", self)
+        self._act_record = QAction("屏幕录制（MP4 / GIF）", self)
+        self._act_record.triggered.connect(self.start_or_stop_recording)
+
+        act_shot_dir = QAction("打开截图与录屏文件夹", self)
         act_shot_dir.triggered.connect(self.open_screenshot_folder)
 
         act_clip = QAction("打开剪贴板管理", self)
@@ -765,6 +794,7 @@ class DockWindow(QWidget):
 
         menu.addAction(act_show)
         menu.addAction(act_shot)
+        menu.addAction(self._act_record)
         menu.addAction(act_shot_dir)
         menu.addAction(act_clip)
         menu.addAction(self._act_keep_awake)
@@ -843,7 +873,7 @@ class DockWindow(QWidget):
         n_apps = max(1, len(self._store.shortcuts))
         apps_needed_h = n_apps * 54 + 4
         max_dock_h = int(geo.height() * 0.84)
-        fixed_chrome_h = 28 + (4 * 54) + (3 * 54) + 34  # margins + top4 + bottom3 + dividers
+        fixed_chrome_h = 28 + (5 * 54) + (3 * 54) + 34  # margins + top5 + bottom3 + dividers
         scroll_h = min(apps_needed_h, max(60, max_dock_h - fixed_chrome_h))
         self._scroll.setFixedHeight(scroll_h)
 
@@ -1030,6 +1060,66 @@ class DockWindow(QWidget):
             self._add_files_as_shortcuts(dlg.selected_files)
         self._busy_modal = False
 
+    def start_or_stop_recording(self) -> None:
+        if self._recorder.is_recording:
+            self._recorder.stop_recording(discard=False)
+            if self.isVisible():
+                self.hide_dock()
+            return
+        if self._recorder.is_active or self._busy_modal:
+            return
+        self._busy_modal = True
+        self._clipboard_panel.hide()
+        self._btn_clipboard.set_active(False)
+        self.hide()
+        self._trigger.hide()
+        QTimer.singleShot(180, self._launch_recorder_selector)
+
+    def _launch_recorder_selector(self) -> None:
+        self._recorder.begin_selection(
+            save_dir=self._store.settings.screenshot_save_dir,
+            fps=self._store.settings.recording_fps,
+        )
+
+    def _on_recorder_state_changed(self, active: bool) -> None:
+        is_rec = self._recorder.is_recording
+        self._btn_record.setIcon(make_record_icon(30, recording=is_rec))
+        self._btn_record.set_active(is_rec)
+        if is_rec:
+            self._btn_record.setToolTip("正在录制屏幕 · 点击立即停止并保存")
+            self._act_record.setText("⏹ 停止录制并保存")
+        else:
+            self._btn_record.setToolTip(
+                f"屏幕录制（区域 / 全屏 · MP4 / GIF）\n保存位置: {self._store.settings.screenshot_save_dir}"
+            )
+            self._act_record.setText("屏幕录制（MP4 / GIF）")
+
+        if not active:
+            self._busy_modal = False
+            if not self.isVisible():
+                self._trigger.reposition()
+                self._trigger.show()
+        elif is_rec:
+            # Recording started: release modal lock & restore right-edge bar so Dock stays usable
+            self._busy_modal = False
+            if not self.isVisible():
+                self._trigger.reposition()
+                self._trigger.show()
+
+    def _show_record_menu(self, pos: QPoint) -> None:
+        self._busy_modal = True
+        menu = QMenu(self)
+        act_toggle = menu.addAction(
+            "⏹  停止并保存录制" if self._recorder.is_recording else "●  开始屏幕录制"
+        )
+        act_folder = menu.addAction("📂  打开截图与录屏文件夹")
+        chosen = menu.exec(self._btn_record.mapToGlobal(pos))
+        self._busy_modal = False
+        if chosen == act_toggle:
+            self.start_or_stop_recording()
+        elif chosen == act_folder:
+            self.open_screenshot_folder()
+
     def open_screenshot_folder(self) -> None:
         folder = Path(self._store.settings.screenshot_save_dir)
         try:
@@ -1037,7 +1127,7 @@ class DockWindow(QWidget):
             os.startfile(str(folder))  # type: ignore[attr-defined]
         except Exception as exc:
             self._busy_modal = True
-            QMessageBox.warning(self, "打开失败", f"无法打开截图文件夹:\n{folder}\n\n{exc}")
+            QMessageBox.warning(self, "打开失败", f"无法打开保存文件夹:\n{folder}\n\n{exc}")
             self._busy_modal = False
             return
         if self._store.settings.auto_hide_on_launch:
@@ -1050,8 +1140,12 @@ class DockWindow(QWidget):
             self._trigger.set_trigger_width(self._store.settings.trigger_width)
             self._clipboard_service.set_max_items(self._store.settings.max_clipboard_items)
             self._btn_shot_folder.setToolTip(
-                f"截图保存文件夹\n{self._store.settings.screenshot_save_dir}"
+                f"截图与录屏保存文件夹\n{self._store.settings.screenshot_save_dir}"
             )
+            if not self._recorder.is_recording:
+                self._btn_record.setToolTip(
+                    f"屏幕录制（区域 / 全屏 · MP4 / GIF）\n保存位置: {self._store.settings.screenshot_save_dir}"
+                )
             show_toast("✓ 设置已保存")
         self._busy_modal = False
 
@@ -1091,6 +1185,9 @@ class DockWindow(QWidget):
             show_toast("🌙 已关闭屏幕常亮，恢复系统电源设置", duration_ms=2000)
 
     def quit_app(self) -> None:
+        if self._recorder.is_recording:
+            self._recorder.stop_recording(discard=False)
+        self._recorder.wait_for_finish()
         self._keep_awake_timer.stop()
         _apply_keep_awake(False)
         self._tray.hide()

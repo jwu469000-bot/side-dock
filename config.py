@@ -57,6 +57,7 @@ class DockSettings:
     auto_hide_on_launch: bool = True
     max_clipboard_items: int = 100
     screenshot_save_dir: str = field(default_factory=default_screenshot_dir)
+    recording_fps: int = 20
 
 
 class ConfigStore:
@@ -84,6 +85,7 @@ class ConfigStore:
             auto_hide_on_launch=bool(s_raw.get("auto_hide_on_launch", True)),
             max_clipboard_items=max(10, min(500, int(s_raw.get("max_clipboard_items", 100)))),
             screenshot_save_dir=str(s_raw.get("screenshot_save_dir") or default_screenshot_dir()),
+            recording_fps=max(10, min(30, int(s_raw.get("recording_fps", 20)))),
         )
 
         loaded_shortcuts: list[AppShortcut] = []
